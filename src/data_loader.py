@@ -145,7 +145,7 @@ def parse_hashtags(df: pd.DataFrame) -> pd.DataFrame:
 
 def load_posts(file_obj) -> tuple[pd.DataFrame, list[str]]:
     """
-    Load posts CSV from a file-like object (Streamlit UploadedFile or path).
+    Load posts from a CSV file-like object.
     Returns (df, errors). errors is empty on success.
     """
     try:
@@ -164,13 +164,105 @@ def load_posts(file_obj) -> tuple[pd.DataFrame, list[str]]:
 
 def load_comments(file_obj) -> tuple[pd.DataFrame, list[str]]:
     """
-    Load comments CSV from a file-like object.
+    Load comments from a CSV file-like object.
     Returns (df, errors). errors is empty on success.
     """
     try:
         df = pd.read_csv(file_obj)
     except Exception as e:
         return pd.DataFrame(), [f"Could not read file: {e}"]
+
+    errors = validate_comments_csv(df)
+    if errors:
+        return df, errors
+
+    df = _coerce_comments(df)
+    return df, []
+
+
+def load_posts_json(file_obj) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Load posts from a JSON file-like object.
+
+    Accepted shapes:
+      - Array at root:          [{...}, {...}]
+      - Object with list value: {"posts": [...]} / {"videos": [...]} / {"data": [...]}
+
+    Each record should contain the same fields as the posts CSV template.
+    Required: post_id, post_date, caption, likes, comments_count, shares, saves.
+    """
+    import json
+
+    try:
+        raw = json.load(file_obj)
+    except Exception as e:
+        return pd.DataFrame(), [f"Could not parse JSON: {e}"]
+
+    # Unwrap common envelope shapes
+    if isinstance(raw, dict):
+        for key in ("posts", "videos", "data", "items"):
+            if key in raw and isinstance(raw[key], list):
+                raw = raw[key]
+                break
+        else:
+            # Single object — wrap in list
+            raw = [raw] if raw else []
+
+    if not isinstance(raw, list):
+        return pd.DataFrame(), ["JSON must be an array of post objects or an object wrapping one."]
+
+    if len(raw) == 0:
+        return pd.DataFrame(), ["JSON file contains no records."]
+
+    try:
+        df = pd.json_normalize(raw)
+    except Exception as e:
+        return pd.DataFrame(), [f"Could not normalize JSON records: {e}"]
+
+    errors = validate_posts_csv(df)
+    if errors:
+        return df, errors
+
+    df = _coerce_posts(df)
+    df = compute_engagement(df)
+    return df, []
+
+
+def load_comments_json(file_obj) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Load comments from a JSON file-like object.
+
+    Accepted shapes:
+      - Array at root:           [{...}, {...}]
+      - Object with list value:  {"comments": [...]} / {"data": [...]}
+
+    Each record should contain post_id and comment_text at minimum.
+    """
+    import json
+
+    try:
+        raw = json.load(file_obj)
+    except Exception as e:
+        return pd.DataFrame(), [f"Could not parse JSON: {e}"]
+
+    if isinstance(raw, dict):
+        for key in ("comments", "data", "items"):
+            if key in raw and isinstance(raw[key], list):
+                raw = raw[key]
+                break
+        else:
+            raw = [raw] if raw else []
+
+    if not isinstance(raw, list):
+        return pd.DataFrame(), ["JSON must be an array of comment objects or an object wrapping one."]
+
+    if len(raw) == 0:
+        return pd.DataFrame(), ["JSON file contains no records."]
+
+    try:
+        df = pd.json_normalize(raw)
+    except Exception as e:
+        return pd.DataFrame(), [f"Could not normalize JSON records: {e}"]
 
     errors = validate_comments_csv(df)
     if errors:
