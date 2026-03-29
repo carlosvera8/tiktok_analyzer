@@ -1,0 +1,73 @@
+post_id,comment_id,comment_text,likes_on_comment,is_reply
+POST_001,C_001_01,The triple dipper is honestly so underrated. The chicken crispers hit different,234,FALSE
+POST_001,C_001_02,Overrated and overpriced. $25 for what?,189,FALSE
+POST_001,C_001_03,Wait they brought it back?? I thought they discontinued it,145,FALSE
+POST_001,C_001_04,The southwestern egg rolls as one of the dippers is the move,98,FALSE
+POST_001,C_001_05,Why do you even go to Chili's when there are better options,67,FALSE
+POST_001,C_001_06,I literally just had this last week it was amazing,45,FALSE
+POST_001,C_001_07,What are the best dippers to get with it?,34,TRUE
+POST_001,C_001_08,The honey chipotle chicken crispers are insane,29,FALSE
+POST_002,C_002_01,Underrated. People only hate it because it's trendy to hate it,312,FALSE
+POST_002,C_002_02,Overrated. The portions got smaller and prices went up,287,FALSE
+POST_002,C_002_03,How do you feel about their new menu changes?,156,FALSE
+POST_002,C_002_04,The queso is legitimately amazing I will die on this hill,134,FALSE
+POST_002,C_002_05,For the price you can get way better Mexican food at a local spot,98,FALSE
+POST_002,C_002_06,I only go for the chips and guac honestly,78,FALSE
+POST_002,C_002_07,What do you usually order there?,45,TRUE
+POST_003,C_003_01,In-N-Out is not even close. Animal style is perfection,445,FALSE
+POST_003,C_003_02,Five Guys portions are twice the size though. You get more for your money,389,FALSE
+POST_003,C_003_03,Neither. Whataburger runs this whole conversation,334,FALSE
+POST_003,C_003_04,Five Guys fries destroy In-N-Out fries it's not even a debate,298,FALSE
+POST_003,C_003_05,In-N-Out is only hyped because of California culture,245,FALSE
+POST_003,C_003_06,Why is Five Guys so expensive though? It's a burger place,201,FALSE
+POST_003,C_003_07,I've never had In-N-Out is it worth the trip?,178,FALSE
+POST_003,C_003_08,The grilled cheese at In-N-Out is the secret menu item everyone needs to try,156,FALSE
+POST_004,C_004_01,Mac and cheese from scratch. Nothing else even comes close,134,FALSE
+POST_004,C_004_02,My mom's arroz con leche. Hits different when someone makes it for you,112,FALSE
+POST_004,C_004_03,Grilled cheese and tomato soup. Classic for a reason,98,FALSE
+POST_004,C_004_04,Ramen. Quick easy and actually filling,89,FALSE
+POST_004,C_004_05,Chicken pot pie. Takes effort but worth it,67,FALSE
+POST_004,C_004_06,Why do comfort foods feel so different when someone else makes them?,45,FALSE
+POST_005,C_005_01,The breadsticks are good but calling them mid takes courage,289,FALSE
+POST_005,C_005_02,They are genuinely mid. The dipping sauce carries,267,FALSE
+POST_005,C_005_03,I have never met someone who goes to Olive Garden for anything other than breadsticks,234,FALSE
+POST_005,C_005_04,The zuppa toscana is what makes Olive Garden worth it not the breadsticks,198,FALSE
+POST_005,C_005_05,What would you actually rank as the best chain breadsticks?,145,FALSE
+POST_005,C_005_06,They're good but they get soggy fast,89,FALSE
+POST_006,C_006_01,New York and it isn't even close. Chicago deep dish is just casserole,498,FALSE
+POST_006,C_006_02,Chicago deep dish is the only correct answer and I will not debate this,456,FALSE
+POST_006,C_006_03,Nobody is mentioning Detroit style pizza and I'm tired of it,389,FALSE
+POST_006,C_006_04,New Haven CT has the best pizza in America fight me,312,FALSE
+POST_006,C_006_05,I'm from New York and even I think Chicago deep dish slaps,267,FALSE
+POST_006,C_006_06,What about New Jersey pizza? Gets overlooked constantly,234,FALSE
+POST_006,C_006_07,Why do people always forget about St Louis style?,198,FALSE
+POST_006,C_006_08,What style do you personally prefer?,156,FALSE
+POST_007,C_007_01,Yes 100%. Getting asked to tip at a self checkout is insane,712,FALSE
+POST_007,C_007_02,Tipping should be reserved for sit down service. That's it.,689,FALSE
+POST_007,C_007_03,I still tip because workers rely on it. Fix wages instead,598,FALSE
+POST_007,C_007_04,The guilt tripping on the iPad screen facing you is manipulative,567,FALSE
+POST_007,C_007_05,I worked in service for 10 years. Please tip your servers,489,FALSE
+POST_007,C_007_06,Some countries don't tip at all and their service industry workers are paid fairly,445,FALSE
+POST_007,C_007_07,What percentage do you normally tip at sit down restaurants?,389,FALSE
+POST_007,C_007_08,The real issue is that employers shifted the wage burden to customers,356,FALSE
+POST_007,C_007_09,I refuse to tip at counter service. That's not what tips are for,312,FALSE
+POST_008,C_008_01,Peanut butter and pickle sandwich. I know. I know. But try it.,289,FALSE
+POST_008,C_008_02,Cream cheese and hot sauce on crackers. Do not knock it until you try it.,245,FALSE
+POST_008,C_008_03,Fries dipped in a Frosty. This is widely accepted and should not be a secret,234,FALSE
+POST_008,C_008_04,Doritos crushed into cottage cheese. People look at me like I'm broken,198,FALSE
+POST_008,C_008_05,Pepperoni on a peanut butter sandwich. I grew up eating this and thought it was normal,167,FALSE
+POST_008,C_008_06,Why does a strange food combo sometimes just work?,134,FALSE
+POST_009,C_009_01,Nothing weird about it. I prefer eating alone honestly. No distractions,234,FALSE
+POST_009,C_009_02,People always stare like you committed a crime,198,FALSE
+POST_009,C_009_03,I eat alone all the time and I always bring a book. Best meal experience ever,178,FALSE
+POST_009,C_009_04,It felt weird the first time but now I prefer it sometimes,145,FALSE
+POST_009,C_009_05,Society made us feel like eating alone is sad. It isn't.,134,FALSE
+POST_009,C_009_06,What's your go-to restaurant for eating solo?,98,FALSE
+POST_010,C_010_01,Dutch Bros employees are so much friendlier. The energy is unmatched,345,FALSE
+POST_010,C_010_02,Starbucks has more options but Dutch Bros wins on vibes every time,312,FALSE
+POST_010,C_010_03,Starbucks quality has gone down so much the last two years,289,FALSE
+POST_010,C_010_04,Dutch Bros is not in my state and I feel robbed,267,FALSE
+POST_010,C_010_05,The Dutch Bros golden eagle is the best coffee drink I've ever had,234,FALSE
+POST_010,C_010_06,Starbucks is convenient but Dutch Bros makes me feel like a person,198,FALSE
+POST_010,C_010_07,What is your go-to order at Starbucks?,156,FALSE
+POST_010,C_010_08,Why are both of them so expensive compared to a year ago?,134,FALSE

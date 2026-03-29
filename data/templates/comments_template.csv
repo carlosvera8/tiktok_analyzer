@@ -1,0 +1,2 @@
+post_id,comment_id,comment_text,likes_on_comment,is_reply
+POST_001,C_001_01,Comment text here,0,FALSE
