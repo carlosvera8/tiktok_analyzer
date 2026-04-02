@@ -1,10 +1,9 @@
 """
 claude_client.py — All Claude API prompt builders and the API call wrapper.
-Claude always receives aggregated summaries, never raw CSV rows.
+Claude always receives aggregated summaries, never raw data rows.
 """
 
 import hashlib
-import json
 import pandas as pd
 from typing import Optional
 
@@ -12,7 +11,7 @@ from typing import Optional
 MODEL = "claude-sonnet-4-6"
 MAX_TOKENS_STRATEGY = 1500
 MAX_TOKENS_IDEAS = 2500
-MAX_TOKENS_COMMENTS = 1500
+MAX_TOKENS_TOPICS = 1500
 
 
 def _hash(data: str) -> str:
@@ -21,8 +20,8 @@ def _hash(data: str) -> str:
 
 def call_claude(prompt: str, system: str, api_key: str, max_tokens: int = 1500) -> tuple[str, str]:
     """
-    Call the Claude API with a user prompt and system prompt.
-    Returns (response_text, error_message). error_message is empty on success.
+    Call the Claude API. Returns (response_text, error_message).
+    error_message is empty on success.
     """
     try:
         import anthropic
@@ -40,41 +39,41 @@ def call_claude(prompt: str, system: str, api_key: str, max_tokens: int = 1500) 
 
 # ── Prompt 1: Strategy Analysis ────────────────────────────────────────────────
 
-def build_strategy_prompt(df: pd.DataFrame, comments_df: Optional[pd.DataFrame] = None) -> tuple[str, str, str]:
+def build_strategy_prompt(df: pd.DataFrame) -> tuple[str, str, str]:
     """
-    Build system + user prompt for account strategy analysis.
+    Build system + user prompt for account strategy analysis based on likes/saves data.
     Returns (system, user_prompt, cache_key).
     """
-    from src.metrics import kpi_summary, best_posting_windows
+    from src.metrics import kpi_summary, best_posting_windows, audio_performance
 
     kpis = kpi_summary(df)
     windows = best_posting_windows(df, top_n=3)
     best_window = ", ".join([f"{w['day']} at {w['hour_display']}" for w in windows]) or "insufficient data"
 
-    # Top 5 posts
-    metric = "engagement_rate" if df["engagement_rate"].notna().any() else "total_interactions"
-    top5 = df.nlargest(5, metric)[["post_id", "caption", "likes", "comments_count", "shares", "saves", metric]]
+    # Top 5 posts by total interactions
+    top5 = df.nlargest(5, "total_interactions")[["caption", "likes", "saves", "total_interactions", "sound"]]
     top5_str = top5.to_string(index=False)
 
-    # Bottom 5
-    bot5 = df[df["total_interactions"] > 0].nsmallest(5, metric)[
-        ["post_id", "caption", "likes", "comments_count", metric]
-    ]
+    # Bottom 5 posts (with at least 1 interaction)
+    bot5 = df[df["total_interactions"] > 0].nsmallest(5, "total_interactions")[["caption", "likes", "saves"]]
     bot5_str = bot5.to_string(index=False)
 
-    # Sentiment summary
-    sentiment_note = ""
-    if comments_df is not None and "sentiment_label" in comments_df.columns:
-        counts = comments_df["sentiment_label"].value_counts(normalize=True) * 100
-        sentiment_note = (
-            f"\nSENTIMENT BREAKDOWN:\n"
-            + "\n".join([f"  {k}: {v:.1f}%" for k, v in counts.items()])
-        )
+    # Top sounds
+    audio_df = audio_performance(df, min_uses=2)
+    if not audio_df.empty:
+        top_sounds = audio_df.head(5)[["sound", "uses", "avg_likes", "avg_saves"]].to_string(index=False)
+    else:
+        top_sounds = "No repeated sounds found."
+
+    # Save rate insight
+    high_save = df[df["save_rate"] > df["save_rate"].median()].shape[0]
+    pct_high_save = round(high_save / len(df) * 100, 1) if len(df) > 0 else 0
 
     system = (
         "You are a TikTok content strategy expert. "
-        "The creator posts static image posts with on-image questions to drive audience debate and comments "
-        "(e.g., 'What are your opinions on Chile's triple dipper?'). "
+        "The creator posts static image posts — typically a question or opinion statement "
+        "displayed as on-image text to drive viewer engagement. "
+        "The account data only includes likes and saves (no views or comments available). "
         "Your analysis must be specific, data-driven, and directly actionable. "
         "Format your response in clean markdown with headers and bullet points."
     )
@@ -84,34 +83,37 @@ def build_strategy_prompt(df: pd.DataFrame, comments_df: Optional[pd.DataFrame] 
 ACCOUNT SUMMARY:
 - Total posts analyzed: {kpis['total_posts']}
 - Date range: {df['post_date'].min().strftime('%b %d, %Y')} – {df['post_date'].max().strftime('%b %d, %Y')}
-- Average engagement rate: {f"{kpis['avg_engagement_rate']:.2f}%" if kpis['avg_engagement_rate'] else 'N/A (no view data)'}
-- Best engagement rate: {f"{kpis['best_engagement_rate']:.2f}%" if kpis['best_engagement_rate'] else 'N/A'}
-- Total interactions: {kpis['total_interactions']:,}
+- Total likes: {kpis['total_likes']:,}
+- Total saves: {kpis['total_saves']:,}
+- Avg save rate: {f"{kpis['avg_save_rate']:.1f}%" if kpis['avg_save_rate'] else 'N/A'}
+- Posts with above-median save rate: {pct_high_save}%
 - Best posting windows: {best_window}
 - Most used hashtag: {kpis['most_used_hashtag']}
 
-TOP 5 PERFORMING POSTS:
+TOP 5 PERFORMING POSTS (by total interactions):
 {top5_str}
 
 BOTTOM 5 PERFORMING POSTS:
 {bot5_str}
-{sentiment_note}
+
+TOP SOUNDS BY AVG INTERACTIONS:
+{top_sounds}
 
 Please provide:
 ## 3 Strengths to Double Down On
 What specific patterns in the top posts should this creator replicate more?
 
 ## 2 Patterns to Avoid
-What do the bottom posts have in common that the creator should stop doing?
+What do the bottom posts have in common? What should the creator stop doing?
 
-## Content Pillar Recommendation
-What is the single clearest content strategy insight from this data? Be specific.
+## Content Resonance Insight
+What does the saves vs likes data reveal? Are people saving this content for reference, or just liking it in the moment?
 
 ## Recommended Posting Schedule
 Based on the best performing windows, what cadence and timing should the creator follow?
 
 ## Audience Persona
-Based on the engagement patterns and top posts, describe who this audience is in 2-3 sentences.
+Based on the top-performing posts and what they save, describe who this audience is in 2-3 sentences.
 """
     cache_key = _hash(user)
     return system, user, cache_key
@@ -119,28 +121,20 @@ Based on the engagement patterns and top posts, describe who this audience is in
 
 # ── Prompt 2: Post Idea Generator ─────────────────────────────────────────────
 
-def build_ideas_prompt(
-    df: pd.DataFrame,
-    topic: str,
-    tone: str,
-    num_ideas: int = 10,
-) -> tuple[str, str, str]:
+def build_ideas_prompt(df: pd.DataFrame, topic: str, tone: str, num_ideas: int = 10) -> tuple[str, str, str]:
     """
     Build system + user prompt for generating post ideas.
     Returns (system, user_prompt, cache_key).
     """
-    # Extract best-performing content patterns from captions
-    metric = "engagement_rate" if df["engagement_rate"].notna().any() else "total_interactions"
-    top_captions = df.nlargest(5, metric)["caption"].tolist()
+    from collections import Counter
+
+    top_captions = df.nlargest(5, "total_interactions")["caption"].tolist()
     patterns_str = "\n".join([f"- {c}" for c in top_captions])
 
-    # Best hashtags
-    from collections import Counter
-    top_hashtags = []
+    all_tags = []
     for raw in df["hashtags"].dropna():
-        top_hashtags.extend([t for t in str(raw).split() if t.startswith("#")])
-    popular_tags = [tag for tag, _ in Counter(top_hashtags).most_common(8)]
-    tags_str = " ".join(popular_tags)
+        all_tags.extend([t for t in str(raw).split() if t.startswith("#")])
+    tags_str = " ".join([tag for tag, _ in Counter(all_tags).most_common(8)])
 
     system = (
         "You are a creative TikTok content strategist specializing in engagement-first "
@@ -174,57 +168,69 @@ For each idea, provide EXACTLY this format:
     return system, user, cache_key
 
 
-# ── Prompt 3: Comment Response Insights ───────────────────────────────────────
+# ── Prompt 3: Topic Analysis ───────────────────────────────────────────────────
 
-def build_comment_insights_prompt(
-    df: pd.DataFrame,
-    comments_df: pd.DataFrame,
-    n_comments: int = 50,
-) -> tuple[str, str, str]:
+def build_topic_analysis_prompt(df: pd.DataFrame) -> tuple[str, str, str]:
     """
-    Build system + user prompt for comment-based audience analysis.
+    Build system + user prompt for caption topic/pattern analysis.
     Returns (system, user_prompt, cache_key).
     """
-    # Top n comments by likes
-    top_comments = comments_df.nlargest(n_comments, "likes_on_comment")
+    from src.metrics import caption_ngrams
 
-    # Add post topic context
-    post_captions = dict(zip(df["post_id"], df["caption"]))
-    lines = []
-    for _, row in top_comments.iterrows():
-        topic = post_captions.get(row["post_id"], row["post_id"])[:50]
-        lines.append(f"[{topic}] {row['comment_text']}")
-    comments_str = "\n".join(lines[:n_comments])
+    # High vs low save rate posts
+    median_saves = df["saves"].median()
+    high_save = df[df["saves"] > median_saves].nlargest(20, "saves")
+    low_save = df[df["saves"] <= median_saves].nsmallest(20, "saves")
+
+    high_captions = "\n".join([f"- {c}" for c in high_save["caption"].tolist()])
+    low_captions = "\n".join([f"- {c}" for c in low_save["caption"].tolist()])
+
+    # Top words across all captions
+    top_words = caption_ngrams(df, n=20, ngram=1)
+    top_bigrams = caption_ngrams(df, n=10, ngram=2)
+    words_str = ", ".join([w for w, _ in top_words])
+    bigrams_str = ", ".join([b for b, _ in top_bigrams])
+
+    # Question vs statement ratio
+    question_count = df["caption"].str.contains(r"\?", na=False).sum()
+    pct_questions = round(question_count / len(df) * 100, 1)
 
     system = (
-        "You are an audience research analyst specializing in social media. "
-        "Identify patterns, themes, desires, and recurring interests from a comment section. "
-        "Be specific — cite actual phrases or patterns you see. "
+        "You are a content analyst specializing in social media performance patterns. "
+        "Analyze TikTok caption data to identify what topics, framing, and language "
+        "drive more saves and engagement. Be specific about what patterns you see. "
         "Format your response in clean markdown."
     )
 
-    user = f"""Analyze these {len(lines)} top-liked comments from a TikTok creator's posts.
-The creator posts opinion/debate-style static image posts.
+    user = f"""Analyze caption patterns for this TikTok account.
 
-COMMENTS (format: [post topic] comment text):
-{comments_str}
+OVERVIEW:
+- Total posts: {len(df)}
+- {pct_questions}% of posts use a question format (contain '?')
+- Most frequent words across all captions: {words_str}
+- Most frequent 2-word phrases: {bigrams_str}
+
+HIGH-SAVE CAPTIONS (above median saves):
+{high_captions}
+
+LOW-SAVE CAPTIONS (at or below median saves):
+{low_captions}
 
 Please provide:
+## Topic Patterns That Drive Saves
+What themes, subjects, or framing appear most in the high-save posts? Be specific.
 
-## Top 3 Themes Your Audience Cares About
-What topics or subjects keep coming up? What do they have strong opinions about?
+## Topics to Reconsider
+What do the low-save posts have in common? What topics or framings don't resonate?
 
-## Top 3 Questions or Curiosities
-What is your audience curious about? What are they asking you or each other?
+## Question vs Statement Analysis
+Given that {pct_questions}% of posts are questions, what does the data suggest about which format works better?
 
-## Emotional Tone Analysis
-What emotions are driving engagement? What does this reveal about content strategy?
+## Language & Framing Recommendations
+What specific words, phrases, or structures should this creator use more (or less) based on the patterns?
 
-## 2 Direct Content Ideas From These Comments
-Specific post ideas directly inspired by what you see in the comment section.
-
-## Audience Self-Description
-Based on how they write and what they talk about, describe this audience in 2-3 sentences.
+## 3 Untapped Topic Ideas
+Based on the existing content themes and what performs well, suggest 3 topic areas the creator hasn't explored yet.
 """
-    cache_key = _hash(comments_str[:500])
+    cache_key = _hash(high_captions[:300] + low_captions[:300])
     return system, user, cache_key

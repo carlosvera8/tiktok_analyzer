@@ -1,36 +1,30 @@
 """
-data_loader.py — CSV ingestion, validation, and engagement metric computation.
+data_loader.py — Data ingestion, validation, and engagement metric computation.
+Primary source: TikTok official data export (user_data_tiktok.json).
+Fallback: CSV (used only for sample data).
 All pages read from DataFrames produced here; only app.py calls these functions.
 """
 
+import json
+
 import pandas as pd
 import numpy as np
-from typing import Optional
 
 
-REQUIRED_POST_COLS = {
-    "post_id", "post_date", "caption", "likes",
-    "comments_count", "shares", "saves",
-}
-
-REQUIRED_COMMENT_COLS = {"post_id", "comment_text"}
-
-
-def validate_posts_csv(df: pd.DataFrame) -> list[str]:
-    """Return a list of error messages; empty list means valid."""
-    errors = []
-    missing = REQUIRED_POST_COLS - set(df.columns)
+def _validate_posts(df: pd.DataFrame) -> list[str]:
+    required = {"post_id", "post_date", "caption", "likes", "comments_count", "shares", "saves"}
+    missing = required - set(df.columns)
     if missing:
-        errors.append(f"Missing required columns: {', '.join(sorted(missing))}")
-    return errors
+        return [f"Missing required columns: {', '.join(sorted(missing))}"]
+    return []
 
 
-def validate_comments_csv(df: pd.DataFrame) -> list[str]:
-    errors = []
-    missing = REQUIRED_COMMENT_COLS - set(df.columns)
+def _validate_comments(df: pd.DataFrame) -> list[str]:
+    required = {"post_id", "comment_text"}
+    missing = required - set(df.columns)
     if missing:
-        errors.append(f"Missing required columns: {', '.join(sorted(missing))}")
-    return errors
+        return [f"Missing required columns: {', '.join(sorted(missing))}"]
+    return []
 
 
 def _coerce_posts(df: pd.DataFrame) -> pd.DataFrame:
@@ -113,9 +107,7 @@ def compute_engagement(df: pd.DataFrame) -> pd.DataFrame:
         (df["total_interactions"] / df["views"] * 100).round(2),
         np.nan,
     )
-    df["comment_quality_ratio"] = (
-        df["comments_count"] / (df["likes"] + 1) * 100
-    ).round(2)
+    df["save_rate"] = (df["saves"] / (df["likes"] + 1) * 100).round(2)
 
     return df
 
@@ -143,130 +135,82 @@ def parse_hashtags(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-def load_posts(file_obj) -> tuple[pd.DataFrame, list[str]]:
+def load_tiktok_export(file_obj) -> tuple[pd.DataFrame, list[str]]:
     """
-    Load posts from a CSV file-like object.
-    Returns (df, errors). errors is empty on success.
+    Load posts from TikTok's official data export file (user_data_tiktok.json).
+
+    Reads Post > Posts > VideoList and maps available fields to the posts schema.
+    Note: TikTok's export does not include comments_count, shares, or views —
+    those columns will be 0, and engagement_rate will be unavailable.
     """
-    try:
-        df = pd.read_csv(file_obj)
-    except Exception as e:
-        return pd.DataFrame(), [f"Could not read file: {e}"]
-
-    errors = validate_posts_csv(df)
-    if errors:
-        return df, errors
-
-    df = _coerce_posts(df)
-    df = compute_engagement(df)
-    return df, []
-
-
-def load_comments(file_obj) -> tuple[pd.DataFrame, list[str]]:
-    """
-    Load comments from a CSV file-like object.
-    Returns (df, errors). errors is empty on success.
-    """
-    try:
-        df = pd.read_csv(file_obj)
-    except Exception as e:
-        return pd.DataFrame(), [f"Could not read file: {e}"]
-
-    errors = validate_comments_csv(df)
-    if errors:
-        return df, errors
-
-    df = _coerce_comments(df)
-    return df, []
-
-
-def load_posts_json(file_obj) -> tuple[pd.DataFrame, list[str]]:
-    """
-    Load posts from a JSON file-like object.
-
-    Accepted shapes:
-      - Array at root:          [{...}, {...}]
-      - Object with list value: {"posts": [...]} / {"videos": [...]} / {"data": [...]}
-
-    Each record should contain the same fields as the posts CSV template.
-    Required: post_id, post_date, caption, likes, comments_count, shares, saves.
-    """
-    import json
-
     try:
         raw = json.load(file_obj)
     except Exception as e:
         return pd.DataFrame(), [f"Could not parse JSON: {e}"]
 
-    # Unwrap common envelope shapes
-    if isinstance(raw, dict):
-        for key in ("posts", "videos", "data", "items"):
-            if key in raw and isinstance(raw[key], list):
-                raw = raw[key]
-                break
-        else:
-            # Single object — wrap in list
-            raw = [raw] if raw else []
-
-    if not isinstance(raw, list):
-        return pd.DataFrame(), ["JSON must be an array of post objects or an object wrapping one."]
-
-    if len(raw) == 0:
-        return pd.DataFrame(), ["JSON file contains no records."]
-
     try:
-        df = pd.json_normalize(raw)
-    except Exception as e:
-        return pd.DataFrame(), [f"Could not normalize JSON records: {e}"]
+        video_list = raw["Post"]["Posts"]["VideoList"]
+    except (KeyError, TypeError):
+        return pd.DataFrame(), [
+            "Unexpected file structure. Expected Post > Posts > VideoList. "
+            "Make sure you're uploading the TikTok data export file (user_data_tiktok.json)."
+        ]
 
-    errors = validate_posts_csv(df)
-    if errors:
-        return df, errors
+    if not video_list:
+        return pd.DataFrame(), ["No posts found in the export file."]
 
+    rows = []
+    for i, v in enumerate(video_list):
+        dt = pd.to_datetime(v.get("Date", ""), errors="coerce")
+        title = str(v.get("Title", "") or "")
+        hashtags = " ".join(w for w in title.split() if w.startswith("#"))
+        rows.append(
+            {
+                "post_id": f"post_{i + 1:04d}",
+                "post_date": dt.strftime("%Y-%m-%d") if pd.notna(dt) else "",
+                "post_time": dt.strftime("%H:%M") if pd.notna(dt) else "12:00",
+                "caption": title,
+                "hashtags": hashtags,
+                "likes": int(v.get("Likes") or 0),
+                "comments_count": 0,
+                "shares": 0,
+                "saves": int(v.get("NumberOfCollections") or 0),
+                "views": 0,
+                "sound": str(v.get("Sound") or ""),
+                "location": str(v.get("Location") or ""),
+                "ocr_text": "",
+                "category": "",
+            }
+        )
+
+    df = pd.DataFrame(rows)
     df = _coerce_posts(df)
     df = compute_engagement(df)
     return df, []
 
 
-def load_comments_json(file_obj) -> tuple[pd.DataFrame, list[str]]:
-    """
-    Load comments from a JSON file-like object.
+# ── CSV loaders (used for sample data only) ────────────────────────────────────
 
-    Accepted shapes:
-      - Array at root:           [{...}, {...}]
-      - Object with list value:  {"comments": [...]} / {"data": [...]}
-
-    Each record should contain post_id and comment_text at minimum.
-    """
-    import json
-
+def _load_posts_csv(file_obj) -> tuple[pd.DataFrame, list[str]]:
     try:
-        raw = json.load(file_obj)
+        df = pd.read_csv(file_obj)
     except Exception as e:
-        return pd.DataFrame(), [f"Could not parse JSON: {e}"]
-
-    if isinstance(raw, dict):
-        for key in ("comments", "data", "items"):
-            if key in raw and isinstance(raw[key], list):
-                raw = raw[key]
-                break
-        else:
-            raw = [raw] if raw else []
-
-    if not isinstance(raw, list):
-        return pd.DataFrame(), ["JSON must be an array of comment objects or an object wrapping one."]
-
-    if len(raw) == 0:
-        return pd.DataFrame(), ["JSON file contains no records."]
-
-    try:
-        df = pd.json_normalize(raw)
-    except Exception as e:
-        return pd.DataFrame(), [f"Could not normalize JSON records: {e}"]
-
-    errors = validate_comments_csv(df)
+        return pd.DataFrame(), [f"Could not read file: {e}"]
+    errors = _validate_posts(df)
     if errors:
         return df, errors
+    df = _coerce_posts(df)
+    df = compute_engagement(df)
+    return df, []
 
+
+def _load_comments_csv(file_obj) -> tuple[pd.DataFrame, list[str]]:
+    try:
+        df = pd.read_csv(file_obj)
+    except Exception as e:
+        return pd.DataFrame(), [f"Could not read file: {e}"]
+    errors = _validate_comments(df)
+    if errors:
+        return df, errors
     df = _coerce_comments(df)
     return df, []

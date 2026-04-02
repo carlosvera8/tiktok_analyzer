@@ -1,52 +1,45 @@
 """
-6_AI_Recommendations.py — Claude-powered strategy, post ideas, and comment insights.
+6_AI_Recommendations.py — Claude-powered strategy, post ideas, and topic analysis.
 Degrades gracefully when no API key is set.
 """
 
 import streamlit as st
-import pandas as pd
 
 from src.claude_client import (
     call_claude,
     build_strategy_prompt,
     build_ideas_prompt,
-    build_comment_insights_prompt,
+    build_topic_analysis_prompt,
     MAX_TOKENS_STRATEGY,
     MAX_TOKENS_IDEAS,
-    MAX_TOKENS_COMMENTS,
+    MAX_TOKENS_TOPICS,
 )
 
 st.set_page_config(page_title="AI Recommendations", page_icon="🤖", layout="wide")
 
-# ── Guard ──────────────────────────────────────────────────────────────────────
 if "posts_df" not in st.session_state or st.session_state.posts_df is None:
     st.warning("Please upload your data on the Home page first.")
     st.stop()
 
 df = st.session_state.posts_df
-comments_df = st.session_state.get("comments_df_tagged") or st.session_state.get("comments_df")
 api_key = st.session_state.get("api_key", "")
 
 st.title("AI Recommendations")
-st.markdown(
-    "Claude analyzes your account data and generates tailored strategy advice and content ideas."
-)
+st.markdown("Claude analyzes your account data and generates tailored strategy advice and content ideas.")
 
-# ── No API key banner ──────────────────────────────────────────────────────────
 api_key_missing = not bool(api_key)
 if api_key_missing:
     st.info(
         "**AI features require an Anthropic API key.**\n\n"
-        "All charts and metrics on the other pages work without one. "
-        "Add your API key in the sidebar on the Home page to unlock this section.\n\n"
+        "All charts on the other pages work without one. "
+        "Add your key in the sidebar on the Home page.\n\n"
         "Get a free key at [console.anthropic.com](https://console.anthropic.com/)",
         icon="🔒",
     )
 
 claude_results = st.session_state.get("claude_results", {})
 
-# ── Tabs ───────────────────────────────────────────────────────────────────────
-tab1, tab2, tab3 = st.tabs(["Strategy Analysis", "Post Idea Generator", "Comment Insights"])
+tab1, tab2, tab3 = st.tabs(["Strategy Analysis", "Post Idea Generator", "Topic Analysis"])
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Tab 1 — Strategy Analysis
@@ -54,11 +47,12 @@ tab1, tab2, tab3 = st.tabs(["Strategy Analysis", "Post Idea Generator", "Comment
 with tab1:
     st.subheader("Account Strategy Analysis")
     st.markdown(
-        "Claude reviews your top and bottom performing posts, hashtags, and posting schedule "
-        "to identify what's working and what to change."
+        "Claude reviews your top and bottom posts, save rate data, audio trends, "
+        "and posting schedule to identify what's working and what to change."
     )
 
-    system, user_prompt, cache_key = build_strategy_prompt(df, comments_df)
+    system, user_prompt, cache_key = build_strategy_prompt(df)
+    result_key = f"strategy_{cache_key}"
 
     col_btn, col_regen = st.columns([2, 1])
     with col_btn:
@@ -70,19 +64,11 @@ with tab1:
             use_container_width=True,
         )
     with col_regen:
-        regen_strategy = st.button(
-            "Regenerate",
-            disabled=api_key_missing,
-            key="regen_strategy",
-            help="Bypass cache and get a fresh analysis",
-        )
+        regen_strategy = st.button("Regenerate", disabled=api_key_missing, key="regen_strategy")
 
-    # Load from cache or run
-    result_key = f"strategy_{cache_key}"
     if run_strategy or regen_strategy:
         if regen_strategy and result_key in claude_results:
             del claude_results[result_key]
-
         if result_key not in claude_results:
             with st.spinner("Claude is analyzing your account data..."):
                 text, error = call_claude(user_prompt, system, api_key, MAX_TOKENS_STRATEGY)
@@ -103,30 +89,20 @@ with tab1:
 with tab2:
     st.subheader("Post Idea Generator")
     st.markdown(
-        "Describe a topic and choose a tone — Claude generates 10 post ideas with "
+        "Describe a topic and choose a tone — Claude generates post ideas with "
         "on-image text, captions, and hashtags tailored to your account style."
     )
 
     col_topic, col_tone = st.columns(2)
     with col_topic:
-        # Suggest topics from category column if available
-        category_suggestions = []
-        if "category" in df.columns:
-            category_suggestions = df["category"].dropna().unique().tolist()
-
         topic_input = st.text_input(
             "Topic or niche",
-            placeholder="e.g., Fast food, Coffee chains, Tipping culture",
-            help="What subject do you want post ideas about?",
+            placeholder="e.g., Fast food, Gaming, AI tools, Personal finance",
         )
-        if category_suggestions:
-            st.caption(f"Categories in your data: {', '.join(category_suggestions)}")
-
     with col_tone:
         tone = st.selectbox(
             "Tone",
             ["Debate-starting", "Curious / Inquisitive", "Bold opinion", "Nostalgic", "Controversial"],
-            help="The emotional register for the post ideas",
         )
 
     num_ideas = st.slider("Number of ideas", 5, 15, 10)
@@ -137,14 +113,12 @@ with tab2:
         disabled=api_key_missing or not topic_input.strip(),
         key="btn_ideas",
     )
-
     if not topic_input.strip() and not api_key_missing:
         st.caption("Enter a topic above to enable this button.")
 
     if run_ideas and topic_input.strip():
         system, user_prompt, cache_key = build_ideas_prompt(df, topic_input.strip(), tone, num_ideas)
         result_key = f"ideas_{cache_key}"
-
         if result_key not in claude_results:
             with st.spinner(f"Generating {num_ideas} post ideas..."):
                 text, error = call_claude(user_prompt, system, api_key, MAX_TOKENS_IDEAS)
@@ -153,68 +127,52 @@ with tab2:
             else:
                 claude_results[result_key] = text
                 st.session_state.claude_results = claude_results
-                # Store key for display below
                 st.session_state["last_ideas_key"] = result_key
 
-    # Display the most recently generated ideas
     display_key = st.session_state.get("last_ideas_key")
     if display_key and display_key in claude_results:
         st.divider()
         st.markdown(claude_results[display_key])
-        st.caption("Generated by Claude. Scroll up to generate new ideas on a different topic.")
+        st.caption("Generated by Claude.")
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 3 — Comment Insights
+# Tab 3 — Topic Analysis
 # ══════════════════════════════════════════════════════════════════════════════
 with tab3:
-    st.subheader("Comment Response Insights")
+    st.subheader("AI Topic & Caption Analysis")
     st.markdown(
-        "Claude reads your top-liked comments and identifies what themes, questions, "
-        "and emotions are driving your audience — turning viewer responses into content strategy."
+        "Claude compares your high-save captions against low-save ones to identify "
+        "which topics, frames, and language patterns are actually driving engagement."
     )
 
-    if comments_df is None or comments_df.empty:
-        st.warning(
-            "Comment insights require a comments CSV. "
-            "Upload one on the Home page."
-        )
-    else:
-        n_comments = st.slider(
-            "Comments to analyze",
-            10, 100, 50,
-            help="Number of top-liked comments to send to Claude",
-        )
+    system, user_prompt, cache_key = build_topic_analysis_prompt(df)
+    result_key = f"topics_{cache_key}"
 
-        run_comments = st.button(
-            "Analyze Comments",
+    col_btn3, col_regen3 = st.columns([2, 1])
+    with col_btn3:
+        run_topics = st.button(
+            "Analyze Caption Patterns",
             type="primary",
             disabled=api_key_missing,
-            key="btn_comments",
+            key="btn_topics",
+            use_container_width=True,
         )
+    with col_regen3:
+        regen_topics = st.button("Regenerate", disabled=api_key_missing, key="regen_topics")
 
-        regen_comments = st.button(
-            "Regenerate",
-            disabled=api_key_missing,
-            key="regen_comments",
-        )
+    if run_topics or regen_topics:
+        if regen_topics and result_key in claude_results:
+            del claude_results[result_key]
+        if result_key not in claude_results:
+            with st.spinner("Claude is analyzing your caption patterns..."):
+                text, error = call_claude(user_prompt, system, api_key, MAX_TOKENS_TOPICS)
+            if error:
+                st.error(f"API error: {error}")
+            else:
+                claude_results[result_key] = text
+                st.session_state.claude_results = claude_results
 
-        if run_comments or regen_comments:
-            system, user_prompt, cache_key = build_comment_insights_prompt(df, comments_df, n_comments)
-            result_key = f"comments_{cache_key}"
-
-            if regen_comments and result_key in claude_results:
-                del claude_results[result_key]
-
-            if result_key not in claude_results:
-                with st.spinner("Claude is analyzing your top comments..."):
-                    text, error = call_claude(user_prompt, system, api_key, MAX_TOKENS_COMMENTS)
-                if error:
-                    st.error(f"API error: {error}")
-                else:
-                    claude_results[result_key] = text
-                    st.session_state.claude_results = claude_results
-
-            if result_key in claude_results:
-                st.divider()
-                st.markdown(claude_results[result_key])
-                st.caption(f"Based on your top {n_comments} comments by likes. Generated by Claude.")
+    if result_key in claude_results:
+        st.divider()
+        st.markdown(claude_results[result_key])
+        st.caption("Generated by Claude. Cached until you upload new data or click Regenerate.")

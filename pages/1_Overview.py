@@ -4,16 +4,10 @@
 
 import streamlit as st
 from src.metrics import kpi_summary, monthly_totals
-from src.charts import (
-    engagement_over_time,
-    monthly_interactions_bar,
-    interaction_breakdown_pie,
-    views_vs_engagement_scatter,
-)
+from src.charts import interactions_over_time, monthly_interactions_bar, likes_vs_saves_pie
 
 st.set_page_config(page_title="Overview", page_icon="📈", layout="wide")
 
-# ── Guard ──────────────────────────────────────────────────────────────────────
 if "posts_df" not in st.session_state or st.session_state.posts_df is None:
     st.warning("Please upload your data on the Home page first.")
     st.stop()
@@ -21,76 +15,71 @@ if "posts_df" not in st.session_state or st.session_state.posts_df is None:
 df = st.session_state.posts_df
 
 st.title("Overview")
-st.markdown("Your account's headline numbers and engagement trends at a glance.")
+st.markdown("Your account's headline numbers at a glance.")
 
 # ── KPI Cards ──────────────────────────────────────────────────────────────────
 kpis = kpi_summary(df)
 
 col1, col2, col3, col4, col5 = st.columns(5)
-
 with col1:
     st.metric("Total Posts", kpis["total_posts"])
 with col2:
-    st.metric("Total Interactions", f"{kpis['total_interactions']:,}")
+    st.metric("Total Likes", f"{kpis['total_likes']:,}")
 with col3:
-    er = kpis["avg_engagement_rate"]
-    st.metric(
-        "Avg Engagement Rate",
-        f"{er:.2f}%" if er is not None else "N/A (no views)",
-        help="(likes + comments + shares + saves) / views × 100",
-    )
+    st.metric("Total Saves", f"{kpis['total_saves']:,}")
 with col4:
-    best = kpis["best_engagement_rate"]
+    avg_sr = kpis["avg_save_rate"]
     st.metric(
-        "Best ER",
-        f"{best:.2f}%" if best is not None else "N/A",
-        help=f"Post: {kpis['best_post_id']}",
+        "Avg Save Rate",
+        f"{avg_sr:.1f}%" if avg_sr is not None else "N/A",
+        help="saves / (likes + 1) × 100 — how often viewers save vs just like",
     )
 with col5:
-    st.metric("Top Hashtag", kpis["most_used_hashtag"])
+    st.metric("Most Used Hashtag", kpis["most_used_hashtag"])
 
 st.divider()
 
-# ── Engagement over time ───────────────────────────────────────────────────────
-if df["engagement_rate"].notna().any():
-    st.plotly_chart(engagement_over_time(df), use_container_width=True)
-else:
-    st.info(
-        "Engagement rate chart requires 'views' data. "
-        "Showing total interactions instead."
-    )
-    import plotly.express as px
-    plot_df = df.sort_values("post_date")
-    fig = px.line(
-        plot_df,
-        x="post_date",
-        y="total_interactions",
-        hover_data={"caption": True},
-        title="Total Interactions Over Time",
-    )
-    st.plotly_chart(fig, use_container_width=True)
+# ── Interactions over time ─────────────────────────────────────────────────────
+st.plotly_chart(interactions_over_time(df), use_container_width=True)
+st.caption(
+    "Each point is a post. Spikes show which topics resonated most at that time. "
+    "Hover to see the caption."
+)
 
 st.divider()
 
-# ── Monthly bar + interaction breakdown ───────────────────────────────────────
+# ── Monthly bar + likes vs saves breakdown ─────────────────────────────────────
 col_left, col_right = st.columns(2)
 
 with col_left:
     st.plotly_chart(monthly_interactions_bar(df), use_container_width=True)
 
 with col_right:
-    st.plotly_chart(interaction_breakdown_pie(df), use_container_width=True)
+    st.plotly_chart(likes_vs_saves_pie(df), use_container_width=True)
+    total = kpis["total_likes"] + kpis["total_saves"]
+    if total > 0:
+        save_pct = round(kpis["total_saves"] / total * 100, 1)
+        if save_pct > 30:
+            st.caption(
+                f"{save_pct}% of interactions are saves — your content has strong reference value. "
+                "People are bookmarking posts to come back to."
+            )
+        else:
+            st.caption(
+                f"{save_pct}% of interactions are saves. Likes dominate — your content is entertaining "
+                "in the moment. Increasing saves means producing more reference-worthy content."
+            )
 
 st.divider()
 
-# ── Views vs engagement scatter ───────────────────────────────────────────────
-if df["views"].sum() > 0:
-    st.plotly_chart(views_vs_engagement_scatter(df), use_container_width=True)
-    st.caption(
-        "Bubble size = saves. Posts in the top-left (high ER, lower views) are "
-        "hidden gems — they resonate deeply with viewers who do see them."
-    )
-else:
-    st.info(
-        "Add a 'views' column to your posts CSV to unlock the Views vs Engagement scatter chart."
-    )
+# ── Top posts summary ──────────────────────────────────────────────────────────
+col_like, col_save = st.columns(2)
+
+with col_like:
+    st.subheader("Most Liked Post")
+    st.markdown(f"> {kpis['top_like_caption']}…")
+
+with col_save:
+    st.subheader("Most Saved Post")
+    st.markdown(f"> {kpis['top_save_caption']}…")
+    st.caption("Saves signal content your audience finds valuable enough to return to.")

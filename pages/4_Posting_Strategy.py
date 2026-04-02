@@ -10,7 +10,6 @@ from src.charts import posting_heatmap, day_of_week_bar, hour_of_day_bar
 
 st.set_page_config(page_title="Posting Strategy", page_icon="🕐", layout="wide")
 
-# ── Guard ──────────────────────────────────────────────────────────────────────
 if "posts_df" not in st.session_state or st.session_state.posts_df is None:
     st.warning("Please upload your data on the Home page first.")
     st.stop()
@@ -19,61 +18,39 @@ df = st.session_state.posts_df
 
 st.title("Posting Strategy")
 st.markdown(
-    "Find the days and times when your content performs best. "
+    "Find the days and times when your content gets the most likes and saves. "
     "The heatmap is your single most actionable chart."
 )
 
-# ── Check for time data ────────────────────────────────────────────────────────
-has_time_data = (
-    "hour" in df.columns
-    and df["hour"].notna().any()
-    and "day_of_week" in df.columns
-    and df["day_of_week"].notna().any()
-)
-
-if not has_time_data:
-    st.warning(
-        "No posting time data found. Add a `post_time` column (HH:MM format) "
-        "to your posts CSV to unlock timing analysis."
-    )
-    st.stop()
-
-# ── Best posting windows summary ───────────────────────────────────────────────
+# ── Best posting windows ───────────────────────────────────────────────────────
 windows = best_posting_windows(df, top_n=3)
 if windows:
     st.subheader("Your Best Posting Windows")
     cols = st.columns(len(windows))
     for col, w in zip(cols, windows):
-        metric_label = (
-            f"{w['avg_engagement']:+.2f}% ER"
-            if w["avg_engagement"] is not None and not pd.isna(w["avg_engagement"])
-            else f"{w['avg_engagement']:.0f} interactions"
-        )
         col.metric(
             f"{w['day']} at {w['hour_display']}",
-            metric_label,
-            help="Average engagement for posts made at this day/time",
+            f"{w['avg_interactions']:.1f} avg interactions",
+            help="Average likes + saves for posts at this day/time",
         )
     st.caption(
-        "These are computed from your actual post history. "
-        "The more posts you have, the more reliable these windows are."
+        "Computed from your actual post history. "
+        "The more posts you have at a given time slot, the more reliable these numbers are."
     )
     st.divider()
 
-# ── Main heatmap ───────────────────────────────────────────────────────────────
-st.subheader("Engagement Heatmap: Day × Hour")
+# ── Heatmap ────────────────────────────────────────────────────────────────────
+st.subheader("Interactions Heatmap: Day × Hour")
 pivot = posting_heatmap_data(df)
 if not pivot.empty:
     st.plotly_chart(posting_heatmap(pivot), use_container_width=True)
-    st.caption(
-        "Darker = higher average engagement. Blank cells mean you haven't posted at that time yet."
-    )
+    st.caption("Darker = more likes + saves on average. Blank cells = no posts at that time yet.")
 else:
-    st.info("Not enough data to build the heatmap. Post more and check back.")
+    st.info("Not enough data to build the heatmap.")
 
 st.divider()
 
-# ── Day of week + Hour of day bars ────────────────────────────────────────────
+# ── Day and hour bars ──────────────────────────────────────────────────────────
 col_day, col_hour = st.columns(2)
 
 with col_day:
@@ -84,39 +61,44 @@ with col_hour:
 
 st.divider()
 
-# ── Posting frequency vs engagement ───────────────────────────────────────────
-st.subheader("Post Frequency vs Engagement")
+# ── Posting frequency vs interactions ─────────────────────────────────────────
+st.subheader("Posting Frequency vs Interactions")
 monthly = monthly_totals(df)
+
 if not monthly.empty and len(monthly) > 1:
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(
-        go.Bar(x=monthly["month"], y=monthly["post_count"], name="Posts per Month", opacity=0.6),
+        go.Bar(
+            x=monthly["month"],
+            y=monthly["post_count"],
+            name="Posts per Month",
+            marker_color="rgba(0,242,234,0.4)",
+        ),
         secondary_y=False,
     )
-    if monthly["avg_engagement_rate"].notna().any():
-        fig.add_trace(
-            go.Scatter(
-                x=monthly["month"],
-                y=monthly["avg_engagement_rate"],
-                name="Avg Engagement Rate (%)",
-                line_color="#00f2ea",
-                mode="lines+markers",
-            ),
-            secondary_y=True,
-        )
+    fig.add_trace(
+        go.Scatter(
+            x=monthly["month"],
+            y=monthly["total_interactions"],
+            name="Total Interactions",
+            line_color="#00f2ea",
+            mode="lines+markers",
+        ),
+        secondary_y=True,
+    )
     fig.update_layout(
-        title="Post Frequency vs Avg Engagement Rate",
+        title="Post Frequency vs Total Interactions by Month",
         hovermode="x unified",
     )
     fig.update_yaxes(title_text="Posts", secondary_y=False)
-    fig.update_yaxes(title_text="Avg ER (%)", secondary_y=True)
+    fig.update_yaxes(title_text="Total Interactions", secondary_y=True)
     st.plotly_chart(fig, use_container_width=True)
     st.caption(
-        "Check whether months where you posted more had better or worse engagement. "
-        "Quality often beats quantity."
+        "Check whether months where you posted more also got more total interactions — "
+        "or whether quality beats quantity."
     )
 else:
     st.info("Need at least 2 months of data to show frequency trends.")

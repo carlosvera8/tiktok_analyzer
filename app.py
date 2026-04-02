@@ -10,13 +10,7 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from src.data_loader import (
-    load_posts,
-    load_comments,
-    load_posts_json,
-    load_comments_json,
-    parse_hashtags,
-)
+from src.data_loader import load_tiktok_export, _load_posts_csv, _load_comments_csv, parse_hashtags
 
 load_dotenv()
 
@@ -72,180 +66,61 @@ with st.sidebar:
             "Date range",
             f"{df['post_date'].min().strftime('%b %d, %Y')} –\n{df['post_date'].max().strftime('%b %d, %Y')}",
         )
-        if st.session_state.comments_df is not None:
-            st.metric("Comments loaded", len(st.session_state.comments_df))
 
 # ── Main content ───────────────────────────────────────────────────────────────
 st.title("TikTok Content Analyzer")
 st.markdown(
-    "Upload your post data to unlock insights about your audience, "
-    "content performance, and AI-powered content recommendations."
+    "Upload your TikTok data export to unlock insights about your content performance "
+    "and AI-powered recommendations."
 )
 
-# ── How to get your data expander ─────────────────────────────────────────────
-with st.expander("How to get your TikTok data (start here if you're new)", expanded=False):
+# ── How to export expander ─────────────────────────────────────────────────────
+with st.expander("How to export your TikTok data", expanded=False):
     st.markdown("""
-### Step-by-step: Exporting your TikTok post data
+1. Open TikTok → **Profile** → tap **⋮** (top right) → **Settings and privacy**
+2. Scroll to **Account** → **Download your data**
+3. Select **JSON** format (not TXT)
+4. Tap **Request data** — TikTok will email you when the file is ready (usually within 24 hours)
+5. Download the ZIP, extract it, and upload **`user_data_tiktok.json`** below
 
-TikTok doesn't provide a bulk analytics export for free accounts, so the easiest approach
-is to manually fill in the CSV template using TikTok's built-in analytics.
-
-**1. Switch to a Creator or Business account (free)**
-- Profile → ⋮ (three dots) → Settings → Manage Account → Switch to Business Account
-
-**2. Open Analytics**
-- Profile → ⋮ → Creator Tools → Analytics → Content tab
-
-**3. For each post, record:**
-- Date posted and time
-- Caption / description
-- Hashtags used
-- Likes, Comments, Shares, Saves, Views
-
-**4. For comments**, open each post and copy the comment text into the comments CSV.
-
-**5. Fill in the template CSVs** (download below) and upload them here.
-Alternatively, export your data as JSON and upload it in the JSON tab.
-
-> **Tip:** Start with your last 30–60 posts. 200+ posts gives the best patterns,
-> but you'll see meaningful insights with as few as 20.
+> **Note:** The export includes likes and saves per post, but not views, comments received,
+> or shares — those metrics won't be available in the dashboard.
 """)
 
 st.divider()
 
-# ── Download templates ─────────────────────────────────────────────────────────
-st.subheader("Download templates")
-col1, col2 = st.columns(2)
+# ── File upload ────────────────────────────────────────────────────────────────
+st.subheader("Upload your data export")
 
-with col1:
-    try:
-        with open("data/templates/posts_template.csv", "rb") as f:
-            st.download_button(
-                "Download Posts Template (CSV)",
-                data=f,
-                file_name="posts_template.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
-    except FileNotFoundError:
-        st.warning("Template file not found.")
+export_file = st.file_uploader(
+    "user_data_tiktok.json",
+    type=["json"],
+    help="The JSON file from TikTok's 'Download your data' export",
+)
 
-with col2:
-    try:
-        with open("data/templates/comments_template.csv", "rb") as f:
-            st.download_button(
-                "Download Comments Template (CSV)",
-                data=f,
-                file_name="comments_template.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
-    except FileNotFoundError:
-        st.warning("Template file not found.")
+if export_file is not None:
+    with st.spinner("Loading posts…"):
+        df_posts, errors = load_tiktok_export(export_file)
 
-st.divider()
-
-# ── Upload tabs ────────────────────────────────────────────────────────────────
-st.subheader("Load your data")
-tab_csv, tab_json = st.tabs(["Upload CSV", "Upload JSON"])
-
-# ── Tab 1: CSV ─────────────────────────────────────────────────────────────────
-with tab_csv:
-    col_posts, col_comments = st.columns(2)
-
-    with col_posts:
-        posts_file = st.file_uploader(
-            "Posts CSV (required)",
-            type=["csv"],
-            help="Upload your filled-in posts_template.csv",
-            key="csv_posts",
-        )
-
-    with col_comments:
-        comments_file = st.file_uploader(
-            "Comments CSV (optional)",
-            type=["csv"],
-            help="Upload your filled-in comments_template.csv — unlocks Audience Insights",
-            key="csv_comments",
-        )
-
-    if posts_file is not None:
-        df_posts, errors = load_posts(posts_file)
-        if errors:
-            for e in errors:
-                st.error(f"Posts file error: {e}")
-        else:
-            st.session_state.posts_df = df_posts
-            st.session_state.hashtags_df = parse_hashtags(df_posts)
-            st.session_state.claude_results = {}
-
-    if comments_file is not None:
-        df_comments, errors = load_comments(comments_file)
-        if errors:
-            for e in errors:
-                st.error(f"Comments file error: {e}")
-        else:
-            st.session_state.comments_df = df_comments
-
-# ── Tab 2: JSON ────────────────────────────────────────────────────────────────
-with tab_json:
-    st.markdown("""
-Upload JSON files exported from your data source. Each file should contain an array of
-objects (or an object with a `posts` / `comments` key wrapping the array).
-
-**Required fields — posts:** `post_id`, `post_date`, `caption`, `likes`, `comments_count`, `shares`, `saves`
-
-**Required fields — comments:** `post_id`, `comment_text`
-""")
-
-    col_posts_j, col_comments_j = st.columns(2)
-
-    with col_posts_j:
-        posts_json_file = st.file_uploader(
-            "Posts JSON (required)",
-            type=["json"],
-            help="Array of post objects matching the posts schema",
-            key="json_posts",
-        )
-
-    with col_comments_j:
-        comments_json_file = st.file_uploader(
-            "Comments JSON (optional)",
-            type=["json"],
-            help="Array of comment objects — unlocks Audience Insights",
-            key="json_comments",
-        )
-
-    if posts_json_file is not None:
-        df_posts, errors = load_posts_json(posts_json_file)
-        if errors:
-            for e in errors:
-                st.error(f"Posts JSON error: {e}")
-        else:
-            st.session_state.posts_df = df_posts
-            st.session_state.hashtags_df = parse_hashtags(df_posts)
-            st.session_state.claude_results = {}
-
-    if comments_json_file is not None:
-        df_comments, errors = load_comments_json(comments_json_file)
-        if errors:
-            for e in errors:
-                st.error(f"Comments JSON error: {e}")
-        else:
-            st.session_state.comments_df = df_comments
+    if errors:
+        for e in errors:
+            st.error(e)
+    else:
+        st.session_state.posts_df = df_posts
+        st.session_state.hashtags_df = parse_hashtags(df_posts)
+        st.session_state.comments_df = None
+        st.session_state.claude_results = {}
+        st.rerun()
 
 # ── Sample data ────────────────────────────────────────────────────────────────
 st.divider()
-st.subheader("No data yet? Try the sample")
-st.markdown(
-    "Load 10 sample posts (food opinion TikToks) to explore all dashboard features "
-    "before entering your own data."
-)
+st.subheader("No file yet? Try the sample")
+st.markdown("Load 10 sample posts to explore all dashboard features before uploading your own data.")
 
 if st.button("Load Sample Data", use_container_width=False, type="secondary"):
     try:
         with open("data/sample/sample_posts.csv", "rb") as f:
-            df_posts, errors = load_posts(io.BytesIO(f.read()))
+            df_posts, errors = _load_posts_csv(io.BytesIO(f.read()))
         if errors:
             st.error(f"Sample data error: {errors}")
         else:
@@ -253,7 +128,7 @@ if st.button("Load Sample Data", use_container_width=False, type="secondary"):
             st.session_state.hashtags_df = parse_hashtags(df_posts)
 
         with open("data/sample/sample_comments.csv", "rb") as f:
-            df_comments, errors = load_comments(io.BytesIO(f.read()))
+            df_comments, errors = _load_comments_csv(io.BytesIO(f.read()))
         if not errors:
             st.session_state.comments_df = df_comments
 
